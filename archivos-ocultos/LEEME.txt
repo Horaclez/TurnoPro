@@ -1,0 +1,6 @@
+Copias visibles de los 3 archivos que GitHub no toma al subir carpetas.
+Crea en GitHub (Add file > Create new file) estos nombres y pega el contenido:
+  .gitignore            <- gitignore.txt
+  .github/workflows/android.yml  <- android.yml.txt
+  .github/workflows/windows.yml  <- windows.yml.txt
+Esta carpeta no es necesaria en el repositorio.

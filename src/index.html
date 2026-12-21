@@ -373,7 +373,7 @@ return <Card t="Fármacos (ordenador de horarios)">
 {dosis>0&&<div><div className="text-sm font-medium mb-1">Dosis por hora ({dosis} al día). Máximo simultáneo: {mx} a las {hh(peak)}</div>
 <div className="flex items-end gap-0.5">{ORD.map(h=><div key={h} className="flex-1 flex flex-col items-center justify-end"><span className="text-[10px] h-3">{load[h]||''}</span><div style={{height:(load[h]/mx*56)+'px'}} className={'w-full rounded-t '+(h%2?'bg-teal-600':'bg-amber-500')}/><span className="text-[10px] text-slate-500">{h}</span></div>)}</div>
 <p className="text-xs text-slate-500 mt-1">Barras verdes: horas impares. Naranjas: horas pares (solo por hora fijada manualmente).</p></div>}</Card>}
-function Form({p,up,sm}){const [nd,setNd]=useDraft(p,up,'dev',{t:'VVP',f:iso(0),d:''});
+function Form({p,up,sm,H}){const [nd,setNd]=useDraft(p,up,'dev',{t:'VVP',f:iso(0),d:''});
 return <div className="space-y-4">
 <Cambios p={p}/>
 <Card t="I - Identificacion"><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -411,6 +411,7 @@ return <div className="space-y-4">
 <Cudyr p={p} up={up}/>
 <Evento p={p} up={up} sm={sm}/>
 <Prox p={p} up={up}/>
+<Hist p={p} H={H}/>
 <Card t="R - Recomendaciones y pendientes"><Chips multi o={PEND} v={p.pend} on={x=>up({pend:x})}/>
 <L t="Observaciones"><textarea rows={2} value={p.obs} onChange={e=>up({obs:e.target.value})} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-2.5 py-1.5 text-sm"/><Mic onText={t=>up({obs:(p.obs?p.obs+' ':'')+t})}/></L></Card></div>}
 
@@ -531,7 +532,7 @@ const deriveKey=async(pin,salt)=>{const k=await crypto.subtle.importKey('raw',ne
 const encObj=async(o,key,salt)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(o)));return JSON.stringify({enc:1,salt:b64e(salt),iv:b64e(iv),ct:b64e(ct)})};
 const decObj=async(txt,key)=>{const j=JSON.parse(txt),pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(j.iv)},key,b64d(j.ct));return JSON.parse(new TextDecoder().decode(pt))};
 const useDraft=(p,up,k,init)=>{const v=(p.draft||{})[k]||init;return [v,x=>up({draft:{...(p.draft||{}),[k]:x}})]};
-function Seg({sec,setSec,lockNow,start,onPin,onNoPin,enc,onExport,onImport,acc,setAcc,th,setTh}){const [pin,setPin]=useState('');
+function Seg({sec,setSec,lockNow,start,onPin,onNoPin,enc,onExport,onImport,acc,setAcc,th,setTh,sync,srv,setSrv}){const [pin,setPin]=useState('');
 const sl=(v,set,o)=><select value={v} onChange={e=>set(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1.5 text-sm">{o.map(([a,t])=><option key={a} value={a} className="text-black">{t}</option>)}</select>;
 const save=async()=>{if(pin.length<6)return alert('El PIN debe tener al menos 6 dígitos (se recomiendan 8 o más)');await onPin(pin);setPin('')};
 const ck=(k,l)=><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!acc[k]} onChange={e=>setAcc({...acc,[k]:e.target.checked})}/>{l}</label>;
@@ -546,6 +547,7 @@ return <div className="space-y-4"><Card t="Seguridad del dispositivo">
 <div className="flex flex-wrap gap-2"><button onClick={onExport} className="text-sm rounded-lg bg-teal-700 text-white px-3 py-1.5">Exportar respaldo{enc?' (cifrado)':''}</button>
 <label className="text-sm rounded-lg border border-slate-400 px-3 py-1.5 cursor-pointer">Importar respaldo<input type="file" accept=".json" className="hidden" onChange={e=>{const fl=e.target.files[0];e.target.value='';if(fl)onImport(fl)}}/></label></div>
 <p className="text-xs text-slate-500">Con PIN activo el respaldo sale cifrado y se abre con ese mismo PIN. Sin PIN contiene datos de pacientes en texto legible: guárdalo en un lugar seguro y bórralo al terminar el turno.</p></div></Card>
+<SyncCard sync={sync} srv={srv} setSrv={setSrv}/>
 <Card t="Diseño"><p className="text-xs text-slate-500">Cambia colores, bordes y sombras. No cambia los datos.</p><div className="grid grid-cols-2 gap-2">{THEMES.map(t=><button key={t.id} onClick={()=>setTh(t.id)} className={'flex items-center gap-2 rounded-lg border px-3 py-2 text-sm '+(th===t.id?'border-teal-700 font-semibold':'border-slate-300 dark:border-slate-700')}><span className="w-4 h-4 rounded-full shrink-0" style={{background:t.sw}}/>{t.name}</button>)}</div></Card>
 <Card t="Accesibilidad y uso"><L t="Tamaño de letra">{sl(acc.fs,v=>setAcc({...acc,fs:v}),[[100,'Normal'],[115,'Grande'],[130,'Muy grande'],[150,'Extra grande']])}</L>{ck('hc','Alto contraste')}{ck('one','Modo una mano (barra de botones abajo)')}</Card></div>}
 function Lock({sec,onTry,onForgot}){const [v,setV]=useState(''),[err,setErr]=useState(false),[bz,setBz]=useState(false);const go=async()=>{setBz(true);const ok=await onTry(v);setBz(false);if(!ok){setErr(true);setV('')}};
@@ -640,9 +642,143 @@ function Prox({p,up}){return <Card t="Nota para el próximo turno"><textarea row
 const ordPts=(pts,q,ord)=>{const t=norm(q),now=Date.now();let a=pts.filter(p=>!t||norm((p.bed||'')+' '+(p.ini||'')+' '+(p.dx||'')).includes(t));
 const k={news:p=>-(lastVS(p)?news(lastVS(p)).t:-1),tareas:p=>-(p.tasks||[]).filter(x=>x.due<now).length,alertas:p=>-flags(p).length};
 if(ord==='cama')a=[...a].sort((x,y)=>String(x.bed).localeCompare(String(y.bed),'es',{numeric:true}));else if(k[ord])a=[...a].sort((x,y)=>k[ord](x)-k[ord](y));return a};
+/*SYNCCORE-START*/
+const CODE_ALPHA='ABCDEFGHJKMNPQRSTVWXYZ23456789';
+const genCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>CODE_ALPHA[x%CODE_ALPHA.length]).join('');
+const normCode=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const fmtCode=c=>c.replace(/(.{4})(?=.)/g,'$1-');
+const hex=u=>Array.from(new Uint8Array(u),x=>x.toString(16).padStart(2,'0')).join('');
+const syncKeys=async code=>{const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveBits']);
+const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode('turnopro-sync-v1'),iterations:150000,hash:'SHA-256'},km,512));
+const key=await crypto.subtle.importKey('raw',bits.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);
+return{key,rid:hex(await crypto.subtle.digest('SHA-256',bits.slice(32)))}};
+const encStr=async(o,key)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(o)));return b64e(iv)+'.'+b64e(ct)};
+const decStr=async(t,key)=>{const [a,b]=t.split('.');return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(a)},key,b64d(b))))};
+const sfields=p=>Object.keys(p).filter(k=>k!=='id'&&k!=='_t'&&k!=='draft');
+const maxT=p=>Math.max(0,...Object.values(p._t||{}));
+const snapPrev=pts=>{const o={};pts.forEach(p=>{const f={};sfields(p).forEach(k=>{f[k]={j:JSON.stringify(p[k]),t:(p._t||{})[k]||0}});o[p.id]=f});return o};
+const stampDiff=(pts,prev,now)=>{const dirty=[],next={};let changed=false;
+const out=pts.map(p=>{const pp=prev[p.id]||{},t={...(p._t||{})},np={};let ch=false;
+for(const k of sfields(p)){const j=JSON.stringify(p[k]),old=pp[k];
+if(!old){if(!(t[k]>0)){t[k]=now;ch=true}}else if(old.j!==j&&old.t===(t[k]||0)){t[k]=now;ch=true}
+np[k]={j,t:t[k]||0}}
+next[p.id]=np;if(ch){dirty.push(p.id);changed=true;return{...p,_t:t}}return p});
+return{out,changed,dirty,next,removed:Object.keys(prev).filter(id=>!pts.some(p=>p.id===id))}};
+const mergeT=(a,b)=>{const o={...a};for(const k in b)o[k]=Math.max(o[k]||0,b[k]||0);return o};
+const applyRemote=(ps,m,tombs,mk)=>{let out=ps;
+if(m.del){tombs[m.pid]=Math.max(tombs[m.pid]||0,m.del);const c=ps.find(x=>x.id===m.pid);if(c&&maxT(c)<=m.del)out=ps.filter(x=>x.id!==m.pid)}
+else if(m.p){const r=m.p,tb=tombs[m.pid];if(!(tb&&tb>=maxT(r))){const c=ps.find(x=>x.id===m.pid);
+if(!c){if(ps.length<40)out=[...ps,mk(r)]}
+else{const t={...(c._t||{})},o={...c};for(const k of sfields(r)){if(((r._t||{})[k]||0)>(t[k]||0)){o[k]=r[k];t[k]=r._t[k]}}o._t=t;out=ps.map(x=>x.id===m.pid?o:x)}}}
+return out.length?out:[mk({bed:'1'})]};
+/*SYNCCORE-END*/
+function useSync(pts,setPts,gate,persist){
+const [st,setSt]=useState({on:false,state:'off',n:0,err:'',code:'',server:''});
+const ref=useRef(null);
+if(!ref.current)ref.current={es:null,key:null,rid:'',dev:'',server:'',code:'',mode:'',prev:{},clock:0,out:new Set(),buf:null,rc:0,sending:false,pts,tombs:(()=>{try{return JSON.parse(localStorage.getItem(KEY+'_tomb'))||{}}catch(e){return{}}})()};
+const R=ref.current;R.pts=pts;
+const mk=x=>({...newP(),...x});
+const saveT=()=>{try{localStorage.setItem(KEY+'_tomb',JSON.stringify(R.tombs))}catch(e){}};
+const flush=async()=>{if(!R.es||!R.key||R.sending)return;R.sending=true;let fail=false;
+try{for(const pid of [...R.out]){const p=R.pts.find(x=>x.id===pid);let m;
+if(p)m={pid,p:{...p,draft:undefined}};else if(R.tombs[pid])m={pid,del:R.tombs[pid]};else{R.out.delete(pid);continue}
+const c=await encStr(m,R.key),res=await fetch(R.server+'/send?room='+R.rid,{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({pid,c,dev:R.dev})});
+if(!res.ok)throw new Error('envio '+res.status);R.out.delete(pid)}}catch(e){fail=true;setTimeout(flush,5000)}
+R.sending=false;if(!fail&&R.out.size)flush()};
+const pushAll=()=>{R.pts.forEach(p=>R.out.add(p.id));flush()};
+const stop=keep=>{if(R.es){try{R.es.close()}catch(e){}}R.es=null;R.key=null;R.buf=null;R.out=new Set();setSt({on:false,state:'off',n:0,err:'',code:'',server:''});if(!keep)persist(null)};
+const wipe=async ids=>{if(!R.es||!R.key){stop();return}const now=Math.max(Date.now(),R.clock+1);
+await Promise.all(ids.map(async pid=>{try{R.tombs[pid]=now;const c=await encStr({pid,del:now},R.key);await fetch(R.server+'/send?room='+R.rid,{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({pid,c,dev:R.dev})})}catch(e){}}));saveT();stop()};
+const start=async(code,server,mode)=>{stop(true);const c=normCode(code);server=String(server||'').trim().replace(/\/+$/,'');
+if(c.length<16){setSt(x=>({...x,err:'El código está incompleto (16 caracteres)'}));return false}
+if(!/^https?:\/\//.test(server)){setSt(x=>({...x,err:'Escribe la dirección del servidor, por ejemplo https://...'}));return false}
+if(!(window.crypto&&crypto.subtle)){setSt(x=>({...x,err:'Este dispositivo no permite cifrado seguro'}));return false}
+setSt({on:true,state:'conectando',n:0,err:'',code:c,server});
+try{const {key,rid}=await syncKeys(c);R.key=key;R.rid=rid;R.dev=hex(crypto.getRandomValues(new Uint8Array(8)));R.server=server;R.code=c;R.mode=mode;
+const inf=await (await fetch(server+'/info?room='+rid+'&dev='+R.dev)).json();
+if(inf.n>=8){stop(true);setSt(x=>({...x,err:'La sesión ya tiene 8 dispositivos'}));return false}
+R.buf=mode==='join'?[]:null;R.rc=0;R.es=new EventSource(server+'/events?room='+rid+'&dev='+R.dev);
+R.es.addEventListener('item',async e=>{try{const {c:cc}=JSON.parse(e.data),m=await decStr(cc,R.key);R.rc++;
+if(R.buf){R.buf.push(m);return}
+if(m.p){const loc=R.pts.find(x=>x.id===m.pid),pv=R.prev[m.pid]||(R.prev[m.pid]={});for(const k of sfields(m.p)){const rt=(m.p._t||{})[k]||0,lt=loc?((loc._t||{})[k]||0):0;if(!loc||rt>lt)pv[k]={j:JSON.stringify(m.p[k]),t:rt}}}setPts(ps=>applyRemote(ps,m,R.tombs,mk));saveT();const mt=m.p?maxT(m.p):(m.del||0);if(mt>R.clock)R.clock=mt}catch(err){}});
+R.es.addEventListener('ready',()=>{
+if(R.buf){const items=R.buf.filter(m=>m.p);R.buf=null;
+if(items.length){const np=items.map(m=>mk(m.p)).slice(0,40);R.prev=snapPrev(np);R.clock=Math.max(R.clock,...items.map(m=>maxT(m.p)));R.tombs={};saveT();setPts(np)}else pushAll();
+R.mode='resume';setSt(x=>({...x,state:'conectado',err:''}));return}
+if(R.mode==='create'||R.rc===0)pushAll();else flush();
+R.mode='resume';setSt(x=>({...x,state:'conectado',err:''}))});
+R.es.addEventListener('presence',e=>setSt(x=>({...x,n:Number(e.data)})));
+R.es.onerror=()=>setSt(x=>x.on?{...x,state:'reconectando'}:x);
+persist({code:c,server});return true}
+catch(e){stop(true);setSt(x=>({...x,err:'No se pudo conectar con el servidor'}));return false}};
+useEffect(()=>{if(!gate())return;const h=setTimeout(()=>{const now=Math.max(Date.now(),R.clock+1),d=stampDiff(R.pts,R.prev,now);R.prev=d.next;
+if(d.changed){R.clock=now;const mp=new Map(d.out.map(p=>[p.id,p._t]));setPts(ps=>ps.map(p=>mp.has(p.id)?{...p,_t:mergeT(p._t||{},mp.get(p.id))}:p));d.dirty.forEach(id=>R.out.add(id))}
+const gone=d.removed.filter(id=>!R.tombs[id]);if(gone.length){gone.forEach(id=>{R.tombs[id]=now;R.out.add(id)});saveT()}
+if(d.changed||gone.length)flush()},400);return()=>clearTimeout(h)},[pts]);
+useEffect(()=>()=>{if(R.es)try{R.es.close()}catch(e){}},[]);
+return{st,start,stop:()=>stop(),wipe,resave:()=>{if(R.code)persist({code:R.code,server:R.server})}}}
+function SyncCard({sync,srv,setSrv}){const {st}=sync;const [code,setCode]=useState(''),[bz,setBz]=useState(false);
+const create=async()=>{if(!confirm('Se crea una sesión nueva con los pacientes de este dispositivo. Los demás dispositivos se unirán con el código. Continuar?'))return;setBz(true);await sync.start(genCode(),srv,'create');setBz(false)};
+const join=async()=>{if(!confirm('Los pacientes de este dispositivo se reemplazarán por los de la sesión. Continuar?'))return;setBz(true);await sync.start(code,srv,'join');setBz(false)};
+return <Card t="Vincular dispositivos (sincronizar turno)">
+<p className="text-xs text-slate-500">Une hasta 8 dispositivos para ver y editar los mismos pacientes. Los datos viajan cifrados de extremo a extremo por un servidor de retransmisión (carpeta server/ del proyecto) que no puede leerlos. Confirma con tu institución antes de usarlo con pacientes reales.</p>
+<L t="Dirección del servidor"><In placeholder="https://mi-servidor.ejemplo.com" value={srv} onChange={e=>setSrv(e.target.value)}/></L>
+{!st.on?<div className="space-y-2"><button disabled={bz} onClick={create} className="w-full rounded-lg bg-teal-700 text-white text-sm py-2">{bz?'Conectando...':'Crear sesión en este dispositivo'}</button>
+<div className="flex gap-2"><In placeholder="Código de la sesión" value={code} onChange={e=>setCode(e.target.value)}/><button disabled={bz} onClick={join} className="rounded-lg border border-slate-400 text-sm px-3">Unirme</button></div></div>
+:<div className="space-y-2"><div className="text-sm">Estado: <b>{st.state}</b>. Dispositivos conectados: <b>{st.n} de 8</b>.</div>
+<div className="rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-900 dark:text-teal-200 px-3 py-2 text-center text-lg font-mono tracking-wider">{fmtCode(st.code)}</div>
+<div className="flex gap-3"><button onClick={()=>navigator.clipboard&&navigator.clipboard.writeText(fmtCode(st.code))} className="text-sm underline">Copiar código</button><button onClick={()=>confirm('Este dispositivo dejará de sincronizar (conserva sus datos). Continuar?')&&sync.stop()} className="text-sm text-red-600 underline">Salir de la sesión</button></div></div>}
+{st.err&&<p className="text-sm text-red-600">{st.err}</p>}
+<p className="text-xs text-slate-500">Quien tenga el código puede ver los datos de la sesión: compártelo solo con tus colegas. «Cerrar Turno y Borrar Todo» en un dispositivo borra la sesión en todos.</p></Card>}
+/*HISTCORE-START*/
+const HK='turnopro_eu_v2_hist',HCAP=12,HBUD=1200000,HWIN=300000;
+const HL={bed:'Cama',ini:'Iniciales',edad:'Edad',sexo:'Sexo',dh:'Días de hospitalización',dx:'Diagnóstico',medico:'Equipo',alergias:'Alergias',aisl:'Aislamiento',estado:'Estado general',reg:'Régimen',mov:'Movilidad',dev:'Dispositivos',sis:'Evaluación por sistemas',sisT:'Detalles de sistemas',o2:'Oxígeno',meds:'Fármacos',vs:'Signos vitales',bh:'Balance hídrico',tasks:'Tareas',ronda:'Ronda (marcas)',rondas:'Rondas',procs:'Procedimientos',pr:'Procedimiento en curso',next:'Nota para el próximo turno',cud:'CUDYR',ev:'Evento',pend:'Pendientes',sc:'Escalas',obs:'Observaciones'};
+const hstrip=p=>{const o={...p};delete o._t;delete o.draft;delete o.prev;return o};
+const hsum=(a,b)=>{const o=[];for(const k of Object.keys({...a,...b})){if(k==='id')continue;if(JSON.stringify(a[k])!==JSON.stringify(b[k]))o.push(HL[k]||k)}return o};
+const hprune=(h,cap=HCAP,bud=HBUD)=>{const o={};for(const k in h)o[k]=h[k].slice(-cap);let tot=0;for(const k in o)for(const v of o[k])tot+=v.d.length;
+while(tot>bud){let ok=null;for(const k in o){if(o[k].length>1&&(ok===null||o[k][0].t<o[ok][0].t))ok=k}if(ok===null)break;tot-=o[ok][0].d.length;o[ok]=o[ok].slice(1)}return o};
+const hmerge=(h0,pts,now,win=HWIN)=>{const h={...h0};let ch=false;const ids=new Set(pts.map(p=>p.id));
+for(const k of Object.keys(h))if(!ids.has(k)){delete h[k];ch=true}
+for(const p of pts){const o=hstrip(p),d=JSON.stringify(o),l=(h[p.id]||[]).slice(),last=l[l.length-1];
+if(!last){h[p.id]=[{t0:now,t:now,s:['Paciente creado'],d}];ch=true;continue}
+if(last.d===d)continue;
+const sm=hsum(JSON.parse(last.d),o);if(!sm.length)continue;
+if(!last.m&&now-last.t0<win)l[l.length-1]={...last,t:now,d,s:[...new Set([...last.s,...sm])]};else l.push({t0:now,t:now,s:sm,d});
+h[p.id]=l;ch=true}
+return{h:ch?hprune(h):h0,ch}};
+/*HISTCORE-END*/
+function useHist(pts,setPts,gate,keyRef,saltRef,encOn,locked){
+const [hist,setHist]=useState({});const R=useRef({h:{}});
+const save=async h=>{try{localStorage.setItem(HK,keyRef.current?await encObj(h,keyRef.current,saltRef.current):JSON.stringify(h))}catch(e){}};
+const commit=h=>{R.current.h=h;setHist(h);save(h)};
+useEffect(()=>{if(locked||!gate())return;(async()=>{try{const raw=localStorage.getItem(HK);if(!raw)return;const j=JSON.parse(raw),h=j.enc?(keyRef.current?await decObj(raw,keyRef.current):null):j;if(h&&!Array.isArray(h)){R.current.h=h;setHist(h)}}catch(e){}})()},[locked,encOn]);
+useEffect(()=>{if(locked||!gate())return;const id=setTimeout(()=>{const r=hmerge(R.current.h,pts,Date.now());if(r.ch)commit(r.h)},20000);return()=>clearTimeout(id)},[pts,locked]);
+return{list:pid=>(hist[pid]||[]).slice().reverse(),
+snap:(p,name)=>{const now=Date.now(),h={...R.current.h},l=[...(h[p.id]||[])];l.push({t0:now,t:now,s:[name?'Guardada: '+name:'Guardada manualmente'],d:JSON.stringify(hstrip(p)),m:1});h[p.id]=l;commit(hprune(h))},
+restore:(p,v)=>{const now=Date.now(),h={...R.current.h},l=[...(h[p.id]||[])];l.push({t0:now,t:now,s:['Antes de restaurar'],d:JSON.stringify(hstrip(p)),m:1});h[p.id]=l;commit(hprune(h));const o=JSON.parse(v.d);setPts(ps=>ps.map(x=>x.id===p.id?{...x,...o,id:x.id,_t:x._t,draft:x.draft,prev:x.prev}:x))},
+resave:()=>save(R.current.h),
+clear:()=>{R.current.h={};setHist({});try{localStorage.removeItem(HK)}catch(e){}}}}
+function Hist({p,H}){const [sel,setSel]=useState(null);const L2=H.list(p.id);
+const fmt=t=>{const d=new Date(t),hoy=new Date().toDateString()===d.toDateString();return (hoy?'Hoy ':d.toLocaleDateString('es-CL',{day:'2-digit',month:'2-digit'})+' ')+d.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})};
+const cur=isbar(p).split('\n');
+return <Card t="Historial de versiones">
+<p className="text-xs text-slate-500">Se guarda solo mientras editas (una versión cada 5 minutos como máximo, hasta 12 por paciente). Queda en este dispositivo, con el mismo cifrado de tus datos, y se borra al cerrar el turno. No se sincroniza con otros dispositivos.</p>
+<button onClick={()=>H.snap(p,prompt('Nombre de la versión (opcional)')||'')} className="text-sm rounded-lg border border-slate-400 px-3 py-1.5">Guardar versión ahora</button>
+{L2.length===0&&<p className="text-sm text-slate-500">Aún no hay versiones. Aparecerán unos segundos después de editar.</p>}
+{L2.map(v=>{const a=isbar(JSON.parse(v.d)).split('\n'),rem=a.filter(x=>!cur.includes(x)),add=cur.filter(x=>!a.includes(x));
+return <div key={v.t0} className="rounded-lg border border-slate-200 dark:border-slate-700 p-2 space-y-1">
+<div className="flex items-start gap-2"><div className="flex-1"><div className="text-sm font-medium">{fmt(v.t)}{v.t0!==v.t&&<span className="text-xs font-normal text-slate-500"> (desde {fmt(v.t0)})</span>}</div><div className="text-xs text-slate-500">{v.s.join(', ')}</div></div>
+<button onClick={()=>setSel(sel===v.t0?null:v.t0)} className="text-xs underline">{sel===v.t0?'Cerrar':'Ver'}</button>
+<button onClick={()=>confirm('Restaurar la versión de '+fmt(v.t)+'? Se guarda una copia del estado actual para poder volver.')&&H.restore(p,v)} className="text-xs rounded border border-teal-700 px-2 py-0.5">Restaurar</button></div>
+{sel===v.t0&&<div className="space-y-1"><div className="text-xs font-medium">Cambios desde esa versión hasta ahora</div>
+{rem.length===0&&add.length===0&&<div className="text-xs text-slate-500">Sin diferencias en la entrega de turno.</div>}
+{rem.map((x,i)=><div key={'r'+i} className="text-xs font-mono text-red-600 whitespace-pre-wrap">- {x}</div>)}
+{add.map((x,i)=><div key={'a'+i} className="text-xs font-mono text-green-700 dark:text-green-400 whitespace-pre-wrap">+ {x}</div>)}
+<details><summary className="text-xs cursor-pointer">Ver la entrega de esa versión completa</summary><pre className="text-xs mt-1">{a.join('\n')}</pre></details></div>}</div>})}</Card>}
 function App(){
 const [pts,setPts]=useState(load);
 const [th,setTh]=useState(()=>{try{return localStorage.getItem(KEY+'_th')||'clinico'}catch(e){return 'clinico'}});useEffect(()=>{document.documentElement.dataset.t=th;try{localStorage.setItem(KEY+'_th',th)}catch(e){}},[th]);
+const [srv,setSrv]=useState(()=>{try{return localStorage.getItem(KEY+'_srv')||''}catch(e){return ''}});useEffect(()=>{try{localStorage.setItem(KEY+'_srv',srv)}catch(e){}},[srv]);
 const ready=useRef(!ENC_BLOB),keyRef=useRef(null),saltRef=useRef(null),wr=useRef(Promise.resolve());
 const [encOn,setEncOn]=useState(false),[sh,setSh]=useState(false);
 const [snd,setSnd]=useState(()=>{try{return localStorage.getItem(KEY+'_snd')==='1'}catch(e){return false}});
@@ -659,10 +795,10 @@ useEffect(()=>{try{localStorage.setItem(SK,JSON.stringify(sec))}catch(e){}},[sec
 useEffect(()=>{document.documentElement.style.fontSize=acc.fs+'%';document.documentElement.classList.toggle('hc',!!acc.hc);try{localStorage.setItem(KEY+'_acc',JSON.stringify(acc))}catch(e){}},[acc]);
 useEffect(()=>{document.documentElement.classList.toggle('dark',dark);try{localStorage.setItem(KEY+'_t',dark?'d':'l')}catch(e){}},[dark]);
 useEffect(()=>{const f=()=>{last.current=Date.now()};['click','keydown','touchstart','scroll'].forEach(e=>window.addEventListener(e,f,true));return()=>['click','keydown','touchstart','scroll'].forEach(e=>window.removeEventListener(e,f,true))},[]);
-const purge=all=>{try{localStorage.removeItem(KEY);localStorage.removeItem(OLD);if(all)localStorage.removeItem(SK)}catch(e){};const n=[newP({bed:'1'})];ready.current=true;if(all){ENC_BLOB=null;keyRef.current=null;setEncOn(false);setSec({pin:'',lock:10,purge:0});setLocked(false)}setPts(n);setSel(n[0].id);setView('pac');setStart(Date.now())};
+const purge=all=>{try{H.clear();if(sync.st.on)sync.wipe(ptsR.current.map(x=>x.id));localStorage.removeItem(KEY);localStorage.removeItem(OLD);if(all)localStorage.removeItem(SK)}catch(e){};const n=[newP({bed:'1'})];ready.current=true;if(all){ENC_BLOB=null;keyRef.current=null;setEncOn(false);setSec({pin:'',lock:10,purge:0});setLocked(false)}setPts(n);setSel(n[0].id);setView('pac');setStart(Date.now())};
 useEffect(()=>{const i=setInterval(()=>{if(sec.pin&&sec.lock&&!locked&&Date.now()-last.current>sec.lock*6e4)setLocked(true);if(sec.purge&&Date.now()-start>sec.purge*36e5)purge(false)},15000);return()=>clearInterval(i)},[sec,locked,start]);
 const unlock=async pin=>{if(sec.pin&&await H(pin)!==sec.pin)return false;if(ENC_BLOB&&!keyRef.current){try{const j=JSON.parse(ENC_BLOB),salt=b64d(j.salt),k=await deriveKey(pin,salt),data=(await decObj(ENC_BLOB,k)).map(fix);keyRef.current=k;saltRef.current=salt;ready.current=true;ENC_BLOB=null;setPts(data);setSel(data[0].id);setEncOn(true)}catch(e){return false}}last.current=Date.now();setLocked(false);return true};
-const onPin=async pin=>{const h=await H(pin);setSec(x=>({...x,pin:h}));if(window.crypto&&crypto.subtle){const salt=crypto.getRandomValues(new Uint8Array(16));keyRef.current=await deriveKey(pin,salt);saltRef.current=salt;setEncOn(true)}};
+const onPin=async pin=>{const h=await H(pin);setSec(x=>({...x,pin:h}));if(window.crypto&&crypto.subtle){const salt=crypto.getRandomValues(new Uint8Array(16));keyRef.current=await deriveKey(pin,salt);saltRef.current=salt;setEncOn(true);setTimeout(()=>{sync.resave();H.resave()},50)}};
 const onNoPin=()=>{if(!confirm('Quitar el PIN deja los datos sin cifrar en este dispositivo. Continuar?'))return;setSec(x=>({...x,pin:''}));keyRef.current=null;setEncOn(false)};
 const onExport=async()=>{const nm='turnopro-respaldo-'+new Date().toISOString().slice(0,10)+'.json';dlFile(nm,keyRef.current?await encObj({v:2,pts},keyRef.current,saltRef.current):JSON.stringify({v:2,pts}))};
 const onImport=fl=>{const r=new FileReader();r.onload=async()=>{try{let j=JSON.parse(r.result);if(j.enc){const pin=prompt('PIN con el que se creó el respaldo');if(!pin)return;j=await decObj(r.result,await deriveKey(pin,b64d(j.salt)))}const a=(j.pts||[]).slice(0,40).map(fix);if(!a.length)throw 0;if(confirm('Se reemplazarán los pacientes actuales por los del respaldo ('+a.length+'). Continuar?'))setPts(a)}catch(x){alert('Archivo de respaldo no válido o PIN incorrecto')}};r.readAsText(fl)};
@@ -671,6 +807,11 @@ const AC=()=>{try{if(!ac.current){ac.current=new (window.AudioContext||window.we
 const toggleSnd=()=>{const v=!snd;setSnd(v);try{localStorage.setItem(KEY+'_snd',v?'1':'0')}catch(e){};if(v){AC();if(ac.current)beep(ac.current);try{window.Notification&&Notification.permission==='default'&&Notification.requestPermission()}catch(e){}NT.ask()}};
 useEffect(()=>{const f=()=>{if(sndR.current&&!ac.current)AC()};window.addEventListener('click',f,true);return()=>window.removeEventListener('click',f,true)},[]);
 useEffect(()=>{const i=setInterval(()=>{const now=Date.now();let n=0;ptsR.current.forEach(pp=>(pp.tasks||[]).forEach(t=>{if(t.due<now){n++;const k=t.id+':'+t.due;if(sndR.current&&!seen.current.has(k)){seen.current.add(k);if(ac.current)beep(ac.current);try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}try{window.Notification&&Notification.permission==='granted'&&new Notification('TurnoPro: tarea vencida',{body:'Cama '+(pp.bed||'-')+': '+t.n})}catch(e){}}}}));document.title=(n?'('+n+') ':'')+'TurnoPro EU'},20000);return()=>clearInterval(i)},[]);
+const saveSess=async x=>{try{if(!x){localStorage.removeItem(KEY+'_sess');return}localStorage.setItem(KEY+'_sess',keyRef.current?await encObj(x,keyRef.current,saltRef.current):JSON.stringify(x))}catch(e){}};
+const loadSess=async()=>{try{const raw=localStorage.getItem(KEY+'_sess');if(!raw)return null;const j=JSON.parse(raw);if(j.enc){if(!keyRef.current)return null;return await decObj(raw,keyRef.current)}return j}catch(e){return null}};
+const sync=useSync(pts,setPts,()=>ready.current,saveSess);
+useEffect(()=>{if(locked||!ready.current||sync.st.on)return;(async()=>{const x=await loadSess();if(x&&x.code&&x.server)sync.start(x.code,x.server,'resume')})()},[locked,encOn]);
+const H=useHist(pts,setPts,()=>ready.current,keyRef,saltRef,encOn,locked);
 const tsig=JSON.stringify(pts.map(x=>[x.bed,x.tasks]));
 useEffect(()=>{if(snd&&ready.current)NT.plan(pts)},[snd,tsig]);
 const p=pts.find(x=>x.id===sel)||pts[0];
@@ -693,12 +834,13 @@ return <div className="max-w-7xl mx-auto p-3 sm:p-4 space-y-3" style={{paddingBo
 {[['pac','Pacientes'],['board','Tablero'],['tools','Herramientas']].map(([k,l])=><button key={k} onClick={()=>setView(k)} className={'px-3 py-2 rounded-lg text-sm border '+(view===k?'bg-teal-700 border-teal-700 text-white':'border-slate-300 dark:border-slate-700')}>{l}</button>)}
 <button onClick={nuevoTurno} className="px-3 py-2 rounded-lg text-sm border border-slate-300 dark:border-slate-700">Nuevo turno</button>
 <button onClick={toggleSnd} className="px-3 py-2 rounded-lg text-sm border border-slate-300 dark:border-slate-700">Avisos: {snd?'sí':'no'}</button>
+{sync.st.on&&<button onClick={()=>setView('tools')} className="px-3 py-2 rounded-lg text-sm border border-teal-700 text-teal-800 dark:text-teal-300">Sinc {sync.st.n}/8{sync.st.state==='conectado'?'':' ('+sync.st.state+')'}</button>}
 {sec.pin&&<button onClick={()=>setLocked(true)} className="px-3 py-2 rounded-lg text-sm border border-slate-300 dark:border-slate-700">Bloquear</button>}
 <button onClick={()=>setDark(!dark)} aria-label="Cambiar tema" className="p-2 rounded-lg border border-slate-300 dark:border-slate-700"><Ic d={dark?P.sun:P.moon}/></button>
 <button onClick={()=>confirm('Se borraran TODOS los datos de este dispositivo. Continuar?')&&purge(false)} className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold">Cerrar Turno y Borrar Todo</button></header>
 {view!=='tools'&&Bar}
 {view==='board'&&<Board pts={pts} list={list} open={open} copy={copy} copied={copied} sh={sh}/>}
-{view==='tools'&&<div className="grid lg:grid-cols-2 gap-4 items-start"><Calc/><Seg sec={sec} setSec={setSec} lockNow={()=>setLocked(true)} start={start} onPin={onPin} onNoPin={onNoPin} enc={encOn} onExport={onExport} onImport={onImport} acc={acc} setAcc={setAcc} th={th} setTh={setTh}/></div>}
+{view==='tools'&&<div className="grid lg:grid-cols-2 gap-4 items-start"><Calc/><Seg sec={sec} setSec={setSec} lockNow={()=>setLocked(true)} start={start} onPin={onPin} onNoPin={onNoPin} enc={encOn} onExport={onExport} onImport={onImport} acc={acc} setAcc={setAcc} th={th} setTh={setTh} sync={sync} srv={srv} setSrv={setSrv}/></div>}
 {view==='pac'&&<>
 <nav className="flex gap-2 flex-wrap max-h-48 overflow-y-auto pb-1">{list.map(x=><button key={x.id} onClick={()=>setSel(x.id)} className={'shrink-0 text-left rounded-xl border px-3 py-2 min-w-[8.5rem] '+(x.id===p.id?'bg-teal-700 border-teal-700 text-white':'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800')}>
 <div className="font-semibold text-sm">{x.bed||'Cama'} <span className="font-normal opacity-80">{x.ini}</span></div>
@@ -707,7 +849,7 @@ return <div className="max-w-7xl mx-auto p-3 sm:p-4 space-y-3" style={{paddingBo
 {pts.length<40&&<button onClick={add} className="shrink-0 rounded-xl border border-dashed border-slate-400 px-3 py-2 flex items-center gap-1 text-sm"><Ic d={P.plus}/>Cama ({pts.length}/40)</button>}</nav>
 <div className="lg:hidden grid grid-cols-2 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 text-sm">{[['form','Formulario'],['prev','Vista previa']].map(([k,l])=><button key={k} onClick={()=>setTab(k)} className={'py-2 '+(tab===k?'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900':'')}>{l}</button>)}</div>
 <div className="grid lg:grid-cols-2 gap-4 items-start">
-<div className={tab==='form'?'':'hidden lg:block'}><Form p={p} up={up} sm={m=>{setMode(m)}}/><div className="mt-3 flex flex-wrap gap-4"><button onClick={dup} className="text-sm underline">Duplicar como plantilla (sin identidad ni alergias)</button><button onClick={del} className="text-sm text-red-600 flex items-center gap-1"><Ic d={P.trash}/>Quitar esta cama</button></div></div>
+<div className={tab==='form'?'':'hidden lg:block'}><Form p={p} up={up} sm={m=>{setMode(m)}} H={H}/><div className="mt-3 flex flex-wrap gap-4"><button onClick={dup} className="text-sm underline">Duplicar como plantilla (sin identidad ni alergias)</button><button onClick={del} className="text-sm text-red-600 flex items-center gap-1"><Ic d={P.trash}/>Quitar esta cama</button></div></div>
 <div className={'lg:sticky lg:top-3 space-y-2 '+(tab==='prev'?'':'hidden lg:block')}>
 <div className="grid grid-cols-4 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 text-xs sm:text-sm">{MODES.map(([k,l])=><button key={k} onClick={()=>setMode(k)} className={'py-2 '+(mode===k?'bg-teal-700 text-white':'bg-white dark:bg-slate-900')}>{l}</button>)}</div>
 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sh} onChange={e=>setSh(e.target.checked)}/>Versión corta para copiar a mano <span className="text-xs text-slate-500 ml-auto">{txt.split('\n').length} líneas, {txt.length} caracteres{full?' ('+Math.round(100-txt.length/full.length*100)+'% menos)':''}</span></label>

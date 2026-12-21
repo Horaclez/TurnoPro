@@ -1,0 +1,9 @@
+{
+  "name": "turnopro-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor de retransmision cifrada para TurnoPro EU",
+  "main": "relay.js",
+  "scripts": { "start": "node relay.js" },
+  "engines": { "node": ">=18" }
+}
